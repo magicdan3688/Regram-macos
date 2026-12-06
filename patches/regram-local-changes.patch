@@ -50,7 +50,7 @@ diff --git a/packages/RegramCore/Sources/RegramCore/ReSieve/AdBoundedCache.swift
 index 810334a8..7874fe3f 100644
 --- a/packages/RegramCore/Sources/RegramCore/ReSieve/AdBoundedCache.swift
 +++ b/packages/RegramCore/Sources/RegramCore/ReSieve/AdBoundedCache.swift
-@@ -39,8 +39,9 @@ public struct RGAdBoundedCache<Key: Hashable, Value> {
+@@ -39,8 +39,18 @@ public struct RGAdBoundedCache<Key: Hashable, Value> {
  
  extension RGAdInput {
      public var estimatedMemoryCost: Int {
@@ -58,8 +58,17 @@ index 810334a8..7874fe3f 100644
 -            + entities.reduce(0) { $0 + 96 + ($1.value?.utf8.count ?? 0) * 2 }
 -            + buttons.flatMap { $0 }.reduce(0) { $0 + 128 + ($1.title.utf8.count + ($1.target?.utf8.count ?? 0)) * 2 }
 +        let base = 256 + text.utf8.count * 2 + (previewTarget?.utf8.count ?? 0) * 2
-+        let entitiesCost = entities.reduce(0) { $0 + 96 + ($1.value?.utf8.count ?? 0) * 2 }
-+        let buttonsCost = buttons.flatMap { $0 }.reduce(0) { $0 + 128 + ($1.title.utf8.count + ($1.target?.utf8.count ?? 0)) * 2 }
++        var entitiesCost = 0
++        for entity in entities {
++        let entityValueLength: Int = entity.value?.utf8.count ?? 0
++        entitiesCost += 96 + entityValueLength * 2
++        }
++        var buttonsCost = 0
++        for button in buttons.flatMap({ $0 }) {
++        let titleLength: Int = button.title.utf8.count
++        let targetLength: Int = button.target?.utf8.count ?? 0
++        buttonsCost += 128 + (titleLength + targetLength) * 2
++        }
 +        return base + entitiesCost + buttonsCost
      }
  }
