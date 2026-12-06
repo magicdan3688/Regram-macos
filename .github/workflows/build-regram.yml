@@ -1,0 +1,131 @@
+name: Build Regram (personal)
+
+# 手动触发：Actions -> Build Regram (personal) -> Run workflow
+# 填了 release_tag 就会把 DMG 发布到该 tag 的 Release；留空只产出 artifact
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag, e.g. v13.4.0-10acc (leave empty = artifact only)"
+        required: false
+        default: ""
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 350
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Init submodules (HTTPS, skip private widget repos)
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git config --global url."https://gitlab.com/".insteadOf "git@gitlab.com:"
+          git submodule update --init --recursive -- \
+            submodules/libtgvoip submodules/Sparkle submodules/telegram-ios \
+            submodules/tgcalls submodules/tg_owt submodules/libprisma \
+            submodules/regex submodules/tlottie
+          bash scripts/prepare-regram-core.sh
+
+      - name: Apply local changes (account limit 10 + Swift 6.2 fixes)
+        run: git apply --exclude=submodules/telegram-ios patches/regram-local-changes.patch
+
+      - name: Select newest Xcode 26
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC/Contents/Developer"; fi
+          xcodebuild -version
+          swift --version
+
+      - name: Download Metal Toolchain (retry x3)
+        run: |
+          for i in 1 2 3; do
+            xcodebuild -downloadComponent MetalToolchain && break || sleep 20
+          done
+
+      - name: Cache native libraries (TelegramCI)
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/TelegramCI
+          key: telegramci-${{ runner.os }}-v1-${{ hashFiles('submodules/telegram-ios/**', 'core-xprojects/**') }}
+          restore-keys: |
+            telegramci-${{ runner.os }}-v1-
+
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Setup build environment
+        run: sh scripts/setup_build_env.sh
+
+      - name: Write API credentials (from secrets, never committed)
+        env:
+          REGRAM_API_ID: ${{ secrets.REGRAM_API_ID }}
+          REGRAM_API_HASH: ${{ secrets.REGRAM_API_HASH }}
+        run: |
+          printf 'REGRAM_API_ID = %s\nREGRAM_API_HASH = %s\n' \
+            "$REGRAM_API_ID" "$REGRAM_API_HASH" \
+            > Telegram-Mac/ApiCredentials.local.xcconfig
+
+      - name: Import Apple Development certificate
+        env:
+          SIGNING_P12_BASE64: ${{ secrets.SIGNING_P12_BASE64 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
+        run: |
+          echo "$SIGNING_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "" "$RUNNER_TEMP/build.keychain"
+          security default-keychain -s "$RUNNER_TEMP/build.keychain"
+          security unlock-keychain -p "" "$RUNNER_TEMP/build.keychain"
+          security set-keychain-settings -lut 21600 "$RUNNER_TEMP/build.keychain"
+          # WWDR intermediates (harmless if already present)
+          for g in G3 G4 G5 G6; do
+            curl -sL "https://www.apple.com/certificateauthority/AppleWWDRCA$g.cer" -o "$RUNNER_TEMP/wwdr$g.cer" || true
+            security import "$RUNNER_TEMP/wwdr$g.cer" -k "$RUNNER_TEMP/build.keychain" || true
+          done
+          security import "$RUNNER_TEMP/signing.p12" -k "$RUNNER_TEMP/build.keychain" \
+            -P "$SIGNING_P12_PASSWORD" -A -f pkcs12
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
+            -k "" "$RUNNER_TEMP/build.keychain"
+          IDENTITY=$(security find-identity -p codesigning "$RUNNER_TEMP/build.keychain" | awk '/Apple Development/{print $2; exit}')
+          if [ -z "$IDENTITY" ]; then
+            echo "No Apple Development identity found"; security find-identity -p codesigning; exit 1
+          fi
+          echo "IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "Using identity $IDENTITY"
+
+      - name: Build native frameworks (long on first run)
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+        run: sh scripts/configure_frameworks.sh
+
+      - name: Build, sign and install Release
+        run: python3 scripts/install-regram-release.py --identity "$IDENTITY"
+
+      - name: Package DMG
+        run: |
+          hdiutil create -volname Regram -srcfolder /Applications/Regram.app \
+            -ov -format UDZO "$RUNNER_TEMP/Regram.dmg"
+          cp "$RUNNER_TEMP/Regram.dmg" Regram.dmg
+          shasum -a 256 Regram.dmg
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Regram-dmg
+          path: Regram.dmg
+          if-no-files-found: error
+
+      - name: Publish Release
+        if: inputs.release_tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          name: Regram ${{ inputs.release_tag }}
+          files: Regram.dmg
+          body: |
+            Personal build: account limit raised to 10.
+            Signed with Apple Development certificate (not notarized) — first launch: right-click the app -> Open.

@@ -1,0 +1,97 @@
+diff --git a/packages/GalleryUI/Sources/GalleryUI/GalleryViewer.swift b/packages/GalleryUI/Sources/GalleryUI/GalleryViewer.swift
+index 84457b2a..8785c79d 100644
+--- a/packages/GalleryUI/Sources/GalleryUI/GalleryViewer.swift
++++ b/packages/GalleryUI/Sources/GalleryUI/GalleryViewer.swift
+@@ -1091,9 +1091,9 @@ public class GalleryViewer: NSResponder {
+         
+         var items:[ContextMenuItem] = []
+         
++        let context = self.context
+         let isProtected = pager.selectedItem.map { !$0.entry.regramCanExport(accountId: context.peerId.toInt64(), cachedData: cachedPeerData) } ?? true
+         var keepSaveAs: Bool = true
+-        let context = self.context
+ 
+         if !isProtected {
+             
+diff --git a/packages/GalleryUI/Sources/GalleryUI/MGalleryPhotoItem.swift b/packages/GalleryUI/Sources/GalleryUI/MGalleryPhotoItem.swift
+index 69c246c8..c98e99a8 100644
+--- a/packages/GalleryUI/Sources/GalleryUI/MGalleryPhotoItem.swift
++++ b/packages/GalleryUI/Sources/GalleryUI/MGalleryPhotoItem.swift
+@@ -62,7 +62,8 @@ public class MGalleryPhotoItem: MGalleryItem {
+                     originalResource = media.resource
+                     resolvedSourceFile = media
+                     resolvedSourceWebpage = webpage
+-                    let dims = [media.dimensions, media.previewRepresentations.last?.dimensions].compactMap { $0 }.first(where: { $0.width > 0 && $0.height > 0 }) ?? fallbackDimensions
++                    let dimensionCandidates: [PixelDimensions] = [media.dimensions, media.previewRepresentations.last?.dimensions].compactMap { $0 }
++                    let dims = dimensionCandidates.first(where: { $0.width > 0 && $0.height > 0 }) ?? fallbackDimensions
+                     let represenatation = TelegramMediaImageRepresentation(dimensions: dims, resource: media.resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false)
+                     var representations = media.previewRepresentations
+                     representations.append(represenatation)
+@@ -75,7 +76,8 @@ public class MGalleryPhotoItem: MGalleryItem {
+                 if let media = media as? TelegramMediaFile {
+                     originalResource = media.resource
+                     resolvedSourceFile = media
+-                    let dims = [media.dimensions, media.previewRepresentations.last?.dimensions].compactMap { $0 }.first(where: { $0.width > 0 && $0.height > 0 }) ?? fallbackDimensions
++                    let dimensionCandidates: [PixelDimensions] = [media.dimensions, media.previewRepresentations.last?.dimensions].compactMap { $0 }
++                    let dims = dimensionCandidates.first(where: { $0.width > 0 && $0.height > 0 }) ?? fallbackDimensions
+                     let represenatation = TelegramMediaImageRepresentation(dimensions: dims, resource: media.resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false)
+                     var representations = media.previewRepresentations
+                     representations.append(represenatation)
+diff --git a/packages/InAppSettings/Sources/InAppSettings/AccountsLimit.swift b/packages/InAppSettings/Sources/InAppSettings/AccountsLimit.swift
+index f97de417..9a9f2ea0 100644
+--- a/packages/InAppSettings/Sources/InAppSettings/AccountsLimit.swift
++++ b/packages/InAppSettings/Sources/InAppSettings/AccountsLimit.swift
+@@ -1,3 +1,3 @@
+ import Foundation
+ 
+-public let normalAccountsLimit: Int = 3
++public let normalAccountsLimit: Int = 10
+diff --git a/packages/RegramCore/Sources/RegramCore/ReSieve/AdBoundedCache.swift b/packages/RegramCore/Sources/RegramCore/ReSieve/AdBoundedCache.swift
+index 810334a8..7874fe3f 100644
+--- a/packages/RegramCore/Sources/RegramCore/ReSieve/AdBoundedCache.swift
++++ b/packages/RegramCore/Sources/RegramCore/ReSieve/AdBoundedCache.swift
+@@ -39,8 +39,9 @@ public struct RGAdBoundedCache<Key: Hashable, Value> {
+ 
+ extension RGAdInput {
+     public var estimatedMemoryCost: Int {
+-        256 + text.utf8.count * 2 + (previewTarget?.utf8.count ?? 0) * 2
+-            + entities.reduce(0) { $0 + 96 + ($1.value?.utf8.count ?? 0) * 2 }
+-            + buttons.flatMap { $0 }.reduce(0) { $0 + 128 + ($1.title.utf8.count + ($1.target?.utf8.count ?? 0)) * 2 }
++        let base = 256 + text.utf8.count * 2 + (previewTarget?.utf8.count ?? 0) * 2
++        let entitiesCost = entities.reduce(0) { $0 + 96 + ($1.value?.utf8.count ?? 0) * 2 }
++        let buttonsCost = buttons.flatMap { $0 }.reduce(0) { $0 + 128 + ($1.title.utf8.count + ($1.target?.utf8.count ?? 0)) * 2 }
++        return base + entitiesCost + buttonsCost
+     }
+ }
+diff --git a/packages/TelegramUtils/Sources/TelegramUtils/AccountUtils.swift b/packages/TelegramUtils/Sources/TelegramUtils/AccountUtils.swift
+index 53ed2493..de49d597 100644
+--- a/packages/TelegramUtils/Sources/TelegramUtils/AccountUtils.swift
++++ b/packages/TelegramUtils/Sources/TelegramUtils/AccountUtils.swift
+@@ -5,7 +5,7 @@ import Postbox
+ import TelegramCore
+ import InAppSettings
+ 
+-public let maximumNumberOfAccounts = 3
++public let maximumNumberOfAccounts = 10
+ 
+ 
+ public func activeAccountsAndPeers(context: any AccountContextProtocol, includePrimary: Bool = false) -> Signal<((Account, Peer)?, [(Account, Peer, Int32)]), NoError> {
+diff --git a/scripts/setup_build_env.sh b/scripts/setup_build_env.sh
+index a2051d6c..640423cd 100755
+--- a/scripts/setup_build_env.sh
++++ b/scripts/setup_build_env.sh
+@@ -59,7 +59,7 @@ BREW_PACKAGES=(
+   meson        # dav1d
+   nasm         # OpenH264 (x86_64 assembly)
+   yasm         # ffmpeg / libvpx assembly
+-  openssl@1.1  # used by several configure steps
++  openssl@3  # used by several configure steps
+   zlib
+   autoconf
+   libtool
+diff --git a/submodules/telegram-ios b/submodules/telegram-ios
+--- a/submodules/telegram-ios
++++ b/submodules/telegram-ios
+@@ -1 +1 @@
+-Subproject commit b919624ae54abe93270a0b53074563f5f507295e
++Subproject commit b919624ae54abe93270a0b53074563f5f507295e-dirty
