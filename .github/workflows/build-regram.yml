@@ -27,7 +27,9 @@ jobs:
           git submodule update --init --recursive -- \
             submodules/libtgvoip submodules/Sparkle submodules/telegram-ios \
             submodules/tgcalls submodules/tg_owt submodules/libprisma \
-            submodules/regex submodules/tlottie
+            submodules/regex submodules/tlottie \
+            submodules/nova submodules/tinyasr packages/Loom third-party/twidget
+          git submodule update --init --recursive -- third-party/widget-sandbox || true
           bash scripts/prepare-regram-core.sh
 
       - name: Apply local changes (account limit 10 + Swift 6.2 fixes)
