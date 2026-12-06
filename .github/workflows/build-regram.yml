@@ -1,14 +1,18 @@
 name: Build Regram (personal)
 
 # 手动触发：Actions -> Build Regram (personal) -> Run workflow
-# 填了 release_tag 就会把 DMG 发布到该 tag 的 Release；留空只产出 artifact
+# 编译完成后自动将 Regram.dmg 发布到 GitHub Releases
+# release_tag 留空时自动使用 App 版本号生成（如 v13.4.0-10acc，若已存在则追加 -r<run_number>）
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag, e.g. v13.4.0-10acc (leave empty = artifact only)"
+        description: "Release tag, e.g. v13.4.0-10acc (leave empty = auto-generate from app version)"
         required: false
         default: ""
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -120,27 +124,37 @@ jobs:
       - name: Build, sign and install Release
         run: python3 scripts/install-regram-release.py --identity "$IDENTITY"
 
-      - name: Package DMG
+      - name: Package DMG & prepare Release metadata
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           hdiutil create -volname Regram -srcfolder /Applications/Regram.app \
             -ov -format UDZO "$RUNNER_TEMP/Regram.dmg"
           cp "$RUNNER_TEMP/Regram.dmg" Regram.dmg
-          shasum -a 256 Regram.dmg
+          DMG_SHA256=$(shasum -a 256 Regram.dmg | awk '{print $1}')
+          echo "DMG_SHA256=$DMG_SHA256" >> "$GITHUB_ENV"
+          echo "SHA-256: $DMG_SHA256"
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Regram-dmg
-          path: Regram.dmg
-          if-no-files-found: error
+          if [ -n "$INPUT_RELEASE_TAG" ]; then
+            TAG="$INPUT_RELEASE_TAG"
+          else
+            APP_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/Regram.app/Contents/Info.plist)
+            TAG="v${APP_VERSION}-10acc"
+            if git ls-remote --tags origin "refs/tags/${TAG}" | grep -q "refs/tags/${TAG}$"; then
+              TAG="${TAG}-r${GITHUB_RUN_NUMBER}"
+            fi
+          fi
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "Release tag: $TAG"
 
       - name: Publish Release
-        if: inputs.release_tag != ''
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.release_tag }}
-          name: Regram ${{ inputs.release_tag }}
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Regram ${{ env.RELEASE_TAG }}
           files: Regram.dmg
           body: |
-            Personal build: account limit raised to 10.
+            Personal build: account limit raised to 10 (built from commit `${{ github.sha }}`).
             Signed with Apple Development certificate (not notarized) — first launch: right-click the app -> Open.
+
+            SHA-256 (`Regram.dmg`): `${{ env.DMG_SHA256 }}`
