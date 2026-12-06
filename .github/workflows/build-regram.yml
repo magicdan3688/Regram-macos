@@ -48,8 +48,9 @@ jobs:
             xcodebuild -downloadComponent MetalToolchain && break || sleep 20
           done
 
-      - name: Cache native libraries (TelegramCI)
-        uses: actions/cache@v4
+      - name: Restore native libraries cache (TelegramCI)
+        id: cache-native
+        uses: actions/cache/restore@v4
         with:
           path: ~/Library/Caches/TelegramCI
           key: telegramci-${{ runner.os }}-v1-${{ hashFiles('submodules/telegram-ios/**', 'core-xprojects/**') }}
@@ -58,8 +59,13 @@ jobs:
 
       - name: Install Rust
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          else
+            rustc --version
+            cargo --version
+          fi
 
       - name: Setup build environment
         run: sh scripts/setup_build_env.sh
@@ -103,6 +109,13 @@ jobs:
         env:
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: sh scripts/configure_frameworks.sh
+
+      - name: Save native libraries cache (TelegramCI)
+        if: steps.cache-native.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/TelegramCI
+          key: ${{ steps.cache-native.outputs.cache-primary-key }}
 
       - name: Build, sign and install Release
         run: python3 scripts/install-regram-release.py --identity "$IDENTITY"

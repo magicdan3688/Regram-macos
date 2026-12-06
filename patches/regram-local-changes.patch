@@ -46,6 +46,28 @@ index f97de417..9a9f2ea0 100644
  
 -public let normalAccountsLimit: Int = 3
 +public let normalAccountsLimit: Int = 10
+diff --git a/packages/NeuralActivityUI/Sources/NeuralActivityUI/ChatNeuralActivityView.swift b/packages/NeuralActivityUI/Sources/NeuralActivityUI/ChatNeuralActivityView.swift
+--- a/packages/NeuralActivityUI/Sources/NeuralActivityUI/ChatNeuralActivityView.swift
++++ b/packages/NeuralActivityUI/Sources/NeuralActivityUI/ChatNeuralActivityView.swift
+@@ -637,9 +637,15 @@
+                     strand.inside += dt
+                 }
+                 let grip = ChatNeuralCloud.ramp(strand.inside, from: 0.05, to: 0.18)
+-                strand.velocity -= offset * (well / pow(distance * distance + soft * soft, 1.5) * (1 - grip) * dt)
+-                strand.velocity -= (strand.velocity - drift) * min(1, dt * (0.6 + 20 * depth))
++                let softDistSq: Float = distance * distance + soft * soft
++                let invDistCube: Float = pow(softDistSq, 1.5)
++                let pull: Float = (well / invDistCube) * (1 - grip) * dt
++                strand.velocity -= offset * pull
++                let dampingFactor: Float = min(1, dt * (0.6 + 20 * depth))
++                strand.velocity -= (strand.velocity - drift) * dampingFactor
+                 if grip > 0 {
+-                    strand.velocity += ((anchor - strand.position) * (18 * grip) + drift - strand.velocity) * min(1, dt * 24 * grip)
++                    let gripDelta: SIMD2<Float> = (anchor - strand.position) * (18 * grip) + drift - strand.velocity
++                    let gripFactor: Float = min(1, dt * 24 * grip)
++                    strand.velocity += gripDelta * gripFactor
+                 }
+                 strand.position += strand.velocity * dt
 diff --git a/packages/RegramCore/Sources/RegramCore/ReSieve/AdBoundedCache.swift b/packages/RegramCore/Sources/RegramCore/ReSieve/AdBoundedCache.swift
 index 810334a8..7874fe3f 100644
 --- a/packages/RegramCore/Sources/RegramCore/ReSieve/AdBoundedCache.swift
