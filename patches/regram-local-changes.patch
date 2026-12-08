@@ -68,6 +68,27 @@ diff --git a/packages/NeuralActivityUI/Sources/NeuralActivityUI/ChatNeuralActivi
 +                    strand.velocity += gripDelta * gripFactor
                  }
                  strand.position += strand.velocity * dt
+diff --git a/packages/NewsUI/Sources/NewsUI/NewsFeedConfiguration.swift b/packages/NewsUI/Sources/NewsUI/NewsFeedConfiguration.swift
+--- a/packages/NewsUI/Sources/NewsUI/NewsFeedConfiguration.swift
++++ b/packages/NewsUI/Sources/NewsUI/NewsFeedConfiguration.swift
+@@ -34,16 +34,6 @@
+ 
+ public func newsFeedAvailability(appConfiguration: AppConfiguration, isPremium: Bool, apiIsAvailable: Bool = newsFeedApiIsAvailable) -> NewsFeedAvailability {
+-    guard apiIsAvailable else {
+-        return .unavailable
+-    }
+-    switch newsFeedAccess(appConfiguration: appConfiguration) {
+-    case .enabled:
+-        return .available
+-    case .premium:
+-        return isPremium ? .available : .needsPremium
+-    case .disabled, nil:
+-        return .unavailable
+-    }
++    return .unavailable
+ }
+ 
+ public func isNewsFeedEnabled(appConfiguration: AppConfiguration, isPremium: Bool, apiIsAvailable: Bool = newsFeedApiIsAvailable) -> Bool {
 diff --git a/packages/RegramCore/Sources/RegramCore/ReSieve/AdBoundedCache.swift b/packages/RegramCore/Sources/RegramCore/ReSieve/AdBoundedCache.swift
 index 810334a8..7874fe3f 100644
 --- a/packages/RegramCore/Sources/RegramCore/ReSieve/AdBoundedCache.swift
